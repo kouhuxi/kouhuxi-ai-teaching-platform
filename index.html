@@ -1,0 +1,1413 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>一呼一吸 AI 标准化问诊训练系统</title>
+    <script src="./js/vendor/tailwindcss.js"></script>
+    <script src="./js/vendor/react.development.js"></script>
+    <script src="./js/vendor/react-dom.development.js"></script>
+    <script src="./js/vendor/babel.min.js"></script>
+    <script src="./js/vendor/lucide.js"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'MiSans', 'PingFang SC', 'Microsoft YaHei', 'system-ui', 'sans-serif'],
+            },
+            colors: {
+              medical: {
+                ink: '#102052',
+                blue: '#1f66e5',
+                sky: '#eaf4ff',
+                line: '#cfe0ff',
+                pale: '#f6faff',
+              },
+            },
+            boxShadow: {
+              card: '0 18px 42px rgba(40, 93, 180, 0.10)',
+              soft: '0 10px 28px rgba(21, 91, 210, 0.12)',
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      body {
+        min-height: 100vh;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 12% 5%, rgba(56, 132, 255, 0.14), transparent 28%),
+          radial-gradient(circle at 88% 12%, rgba(73, 149, 255, 0.10), transparent 30%),
+          linear-gradient(135deg, #f7fbff 0%, #edf5ff 48%, #f9fcff 100%);
+      }
+      .thin-scroll::-webkit-scrollbar { width: 6px; }
+      .thin-scroll::-webkit-scrollbar-thumb { background: #b9cdf4; border-radius: 999px; }
+      .mechanism-card-image-wrap {
+        width: 120px;
+        height: 90px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        overflow: hidden;
+        border-radius: 14px;
+        background: #F3F7FC;
+        border: 1px solid #E3ECF8;
+      }
+      .mechanism-card-image {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        padding: 6px;
+      }
+      .mechanism-answer-image-wrap {
+        width: 96px;
+        height: 68px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        overflow: hidden;
+        border-radius: 12px;
+        background: #F3F7FC;
+        border: 1px solid #E3ECF8;
+      }
+      .mechanism-chain-image-wrap {
+        width: 58px;
+        height: 46px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        border-radius: 10px;
+        background: #F3F7FC;
+        border: 1px solid #E3ECF8;
+      }
+      .mechanism-chain-image {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        padding: 4px;
+      }
+      .typing-cursor {
+        display: inline-block;
+        margin-left: 2px;
+        animation: blink 0.8s infinite;
+        color: #2563eb;
+      }
+      @keyframes blink {
+        0%, 50% { opacity: 1; }
+        51%, 100% { opacity: 0; }
+      }
+      .grid-bg {
+        background-image:
+          linear-gradient(rgba(31, 102, 229, .045) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(31, 102, 229, .045) 1px, transparent 1px);
+        background-size: 28px 28px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useEffect, useMemo, useRef, useState } = React;
+
+      const caseProfile = {
+        name: '小夫',
+        avatar: './xiaofu-avatar.png',
+        child: '8 岁男童',
+        context: '家长陪诊',
+        visit: '正畸初诊',
+        chief: '睡觉总张嘴，牙齿越来越不齐',
+      };
+
+      const historyItems = [
+        { id: 'course', label: '主诉病程', dimension: '主诉病程', weight: 1, keywords: ['多久', '多长时间', '什么时候', '病程', '几年', '几个月'] },
+        { id: 'chiefConcern', label: '家长主要担忧', dimension: '主诉病程', weight: 1, keywords: ['牙齿怎么了', '为什么来就诊', '主要因为什么', '最担心', '担心哪方面', '家长担心'] },
+        { id: 'dentalChangeClue', label: '牙齿变化线索', dimension: '主诉病程', weight: 1, keywords: ['牙齿变化', '牙齿有什么变化', '越来越突', '牙齿突', '牙齿是不是越来越突', '脸型有没有变化', '脸型变化', '面型不好看', '下巴后缩'] },
+        { id: 'nasal', label: '鼻塞', dimension: '鼻部通气', weight: 1, keywords: ['鼻塞', '鼻子堵', '通气', '鼻通气', '不通气'] },
+        { id: 'seasonal', label: '换季加重', dimension: '鼻部通气', weight: 1, keywords: ['换季', '季节', '春秋', '过敏季', '加重'] },
+        { id: 'sneeze', label: '打喷嚏流清鼻涕', dimension: '鼻部通气', weight: 1, keywords: ['打喷嚏', '喷嚏', '清鼻涕', '流鼻涕', '鼻涕'] },
+        { id: 'allergicRhinitis', label: '过敏性鼻炎线索', dimension: '鼻部通气', weight: 1, keywords: ['鼻炎', '过敏性鼻炎', '过敏'] },
+        { id: 'snore', label: '打鼾', dimension: '睡眠呼吸', weight: 1, keywords: ['打鼾', '打呼', '打呼噜', '呼噜'] },
+        { id: 'mouthSleep', label: '张口睡眠', dimension: '睡眠呼吸', weight: 1, keywords: ['张嘴睡', '张口睡', '睡觉张嘴', '睡眠张口', '夜间张口', '睡着以后'] },
+        { id: 'mouthBreath', label: '张口呼吸表现', dimension: '睡眠呼吸', weight: 1, keywords: ['口呼吸', '用嘴呼吸', '嘴合不上', '闭不上嘴', '嘴巴合不上'] },
+        { id: 'dayMouthOpen', label: '白天张口表现', dimension: '睡眠呼吸', weight: 1, keywords: ['白天张口', '白天张嘴', '平时张嘴', '平时张口', '经常张嘴', '经常张口', '清醒张口', '清醒张嘴', '嘴巴经常张开', '嘴巴总是张着', '平时嘴巴合不上', '平时用嘴呼吸'] },
+        { id: 'dryMouth', label: '晨起口干', dimension: '睡眠呼吸', weight: 1, keywords: ['晨起口干', '早上口干', '口干'] },
+        { id: 'attention', label: '白天注意力', dimension: '睡眠呼吸', weight: 1, keywords: ['注意力', '白天', '困', '上课', '精神'] },
+        { id: 'sleepRestless', label: '睡眠不安', dimension: '睡眠呼吸', weight: 1, keywords: ['睡眠不安', '睡不踏实', '翻身', '憋醒'] },
+        { id: 'oralHabits', label: '口腔不良习惯', dimension: '口腔习惯与病因排查', weight: 1, keywords: ['口腔习惯', '不良习惯', '咬东西', '咬笔', '咬指甲'] },
+        { id: 'thumb', label: '吮指', dimension: '口腔习惯与病因排查', weight: 1, keywords: ['吮指', '吸手指', '咬手指'] },
+        { id: 'lipBite', label: '咬唇', dimension: '口腔习惯与病因排查', weight: 1, keywords: ['咬唇', '咬下唇', '咬嘴唇'] },
+        { id: 'tongue', label: '吐舌', dimension: '口腔习惯与病因排查', weight: 1, keywords: ['吐舌', '伸舌', '舌头顶牙', '舌习惯'] },
+        { id: 'swallow', label: '异常吞咽', dimension: '口腔习惯与病因排查', weight: 1, keywords: ['异常吞咽', '吞咽方式', '吞咽'] },
+        { id: 'unilateralChew', label: '偏侧咀嚼', dimension: '口腔习惯与病因排查', weight: 1, keywords: ['偏侧咀嚼', '单侧咀嚼', '一边吃东西'] },
+        { id: 'etiology', label: '病因排查', dimension: '口腔习惯与病因排查', weight: 1, keywords: ['病因', '原因', '鉴别'] },
+        { id: 'crowding', label: '牙列不齐', dimension: '颌面发育', weight: 1, keywords: ['牙齿不齐', '牙列不齐', '不整齐', '拥挤'] },
+        { id: 'protrusion', label: '上前牙前突', dimension: '颌面发育', weight: 1, keywords: ['前突', '龅牙', '上前牙'] },
+        { id: 'lipClose', label: '嘴唇闭合困难', dimension: '颌面发育', weight: 1, keywords: ['闭唇', '嘴唇闭合', '闭不上', '唇闭合'] },
+        { id: 'face', label: '面型变化', dimension: '颌面发育', weight: 1, keywords: ['面型', '脸型', '腺样体面容', '下巴', '面部变化'] },
+        { id: 'familyHistory', label: '家族史 / 遗传因素', dimension: '颌面发育', weight: 1, keywords: ['家族史', '遗传', '爸爸妈妈', '父母', '家里人', '家族', '类似', '牙突', '嘴突', '下巴后缩', '面型像谁'] },
+        { id: 'entVisit', label: '耳鼻喉就诊', dimension: '耳鼻喉病史', weight: 1, keywords: ['耳鼻喉', '五官科', '看过医生', '就诊', '检查'] },
+        { id: 'adenoid', label: '腺样体', dimension: '耳鼻喉病史', weight: 1, keywords: ['腺样体'] },
+        { id: 'tonsil', label: '扁桃体', dimension: '耳鼻喉病史', weight: 1, keywords: ['扁桃体'] },
+      ];
+
+      const dimensionOrder = ['主诉病程', '鼻部通气', '睡眠呼吸', '口腔习惯与病因排查', '耳鼻喉病史'];
+      const oralHabitDetailIds = ['thumb', 'lipBite', 'tongue', 'swallow', 'unilateralChew'];
+      const oralHabitModuleIds = ['oralHabits', 'etiology', ...oralHabitDetailIds];
+      const hiddenMissingIds = ['mouthBreath', ...oralHabitDetailIds, 'oralHabits', 'etiology'];
+      const criticalMissingConfig = [
+        { id: 'nasal', label: '鼻塞 / 鼻通气', covered: (covered) => covered.has('nasal') },
+        { id: 'snore', label: '睡觉打鼾', covered: (covered) => covered.has('snore') },
+        { id: 'mouthSleep', label: '睡觉张口', covered: (covered) => covered.has('mouthSleep') },
+        { id: 'entAdenoidTonsil', label: '腺样体 / 扁桃体病史', covered: (covered) => covered.has('adenoid') || covered.has('tonsil') },
+        { id: 'entVisit', label: '耳鼻喉就诊史', covered: (covered) => covered.has('entVisit') },
+        { id: 'oralHabitsModule', label: '口腔不良习惯', covered: (covered) => hasOralHabitCoverage(covered) },
+      ];
+      const supplementalConfig = [
+        { id: 'familyHistory', label: '家族史', covered: (covered) => covered.has('familyHistory') },
+        { id: 'oralHabitDetails', label: '可继续追问咬唇、吐舌、异常吞咽等其他习惯', covered: (covered) => !hasOralHabitCoverage(covered) || oralHabitDetailIds.filter((id) => covered.has(id)).length >= 3 },
+        { id: 'dryMouth', label: '晨起口干', covered: (covered) => covered.has('dryMouth') },
+        { id: 'attention', label: '白天注意力', covered: (covered) => covered.has('attention') },
+        { id: 'sleepRestless', label: '睡眠不安', covered: (covered) => covered.has('sleepRestless') },
+        { id: 'face', label: '面型变化', covered: (covered) => covered.has('face') },
+        { id: 'lipClose', label: '嘴唇闭合困难', covered: (covered) => covered.has('lipClose') },
+      ];
+      const pathSteps = [
+        { label: '主诉', dimension: '主诉病程', icon: 'clipboard-list' },
+        { label: '鼻部通气', dimension: '鼻部通气', icon: 'wind' },
+        { label: '睡眠症状', dimension: '睡眠呼吸', icon: 'moon' },
+        { label: '口腔习惯', dimension: '口腔习惯与病因排查', icon: 'badge-check' },
+        { label: '耳鼻喉病史', dimension: '耳鼻喉病史', icon: 'ear' },
+      ];
+
+      const parentReplyRules = [
+        {
+          ids: ['mouthSleep', 'mouthBreath'],
+          match: ['睡觉张嘴', '睡觉嘴巴', '睡眠张嘴', '睡眠张口', '晚上张嘴', '晚上张口', '夜间张嘴', '夜间张口', '嘴巴张开', '嘴合不上', '闭不上嘴', '睡着以后', '口呼吸', '用嘴呼吸'],
+          reply: '是的，晚上睡着以后嘴巴经常是张开的。有时候我看见他睡觉嘴巴合不上，感觉像是在用嘴呼吸。',
+        },
+        {
+          ids: ['familyHistory', 'etiology', 'protrusion'],
+          match: ['家族史', '遗传', '爸爸妈妈', '父母', '家里人', '家族', '类似', '龅牙', '龅突', '牙突', '嘴突', '下巴后缩', '面型像谁'],
+          reply: '好像有一点。孩子爸爸小时候牙齿也有点突，家里人嘴型算不上特别严重，但我感觉孩子现在上前牙确实比以前更突了。',
+        },
+        {
+          ids: ['oralHabits', 'etiology', 'thumb', 'lipBite', 'tongue'],
+          match: ['吐舌', '伸舌', '舌头顶牙', '吮指', '吸手指', '咬唇', '咬下唇', '咬嘴唇', '口腔习惯', '不良习惯', '咬东西', '咬笔', '咬指甲'],
+          reply: '吸手指倒是没有，小时候也不明显。有时候会咬下嘴唇，尤其看电视或者发呆的时候比较明显。吐舌头我没有特别发现，就是嘴巴经常合不上，有时候看起来舌头位置好像比较低。',
+        },
+        {
+          ids: ['oralHabits', 'etiology', 'swallow'],
+          match: ['异常吞咽', '吞咽方式', '吞咽'],
+          reply: '这个我不太会判断，平时吃饭没有明显呛咳，但具体吞咽方式我们没有注意过，可能需要医生帮忙判断。',
+        },
+        {
+          ids: ['oralHabits', 'etiology', 'unilateralChew'],
+          match: ['偏侧咀嚼', '单侧咀嚼', '一边吃东西'],
+          reply: '这个我没有特别注意，好像没有固定只用一边吃东西。',
+        },
+        {
+          ids: ['nasal', 'seasonal', 'sneeze'],
+          match: ['鼻塞', '鼻子堵', '鼻通气', '通气', '换季', '喷嚏', '鼻涕'],
+          reply: '有的，平时鼻子有时不太通气，换季和感冒的时候更明显，也会打喷嚏、流清鼻涕。',
+        },
+        {
+          ids: ['snore', 'mouthSleep', 'dryMouth', 'attention'],
+          match: ['打鼾', '打呼噜', '呼噜', '张嘴睡', '张口睡', '口干', '注意力', '白天'],
+          reply: '睡觉时经常张着嘴，有时会打呼噜。早上起来偶尔说口干，最近上课注意力也没有以前集中。',
+        },
+        {
+          ids: ['entVisit', 'adenoid', 'tonsil'],
+          match: ['耳鼻喉', '五官科', '腺样体', '扁桃体', '检查', '就诊'],
+          reply: '之前没有系统看过耳鼻喉科，只是感冒时在儿科看过。医生曾提醒可能和腺样体肥大有关，但还没有正式检查过腺样体，也不知道扁桃体具体分度。',
+        },
+        {
+          ids: ['thumb', 'lipBite', 'tongue'],
+          match: ['吮指', '吸手指', '咬唇', '嘴唇', '吐舌', '舌习惯'],
+          reply: '小时候有过吸手指，后来少了。现在偶尔会咬嘴唇，没有明显吐舌习惯。',
+        },
+        {
+          ids: ['crowding', 'protrusion', 'lipClose', 'face'],
+          match: ['牙', '牙齿', '牙列', '前突', '龅牙', '闭唇', '嘴唇闭合', '面型', '脸型'],
+          reply: '这半年感觉牙齿越来越不整齐，上前牙有点往外突，平时嘴唇自然闭起来也有点费劲。',
+        },
+        {
+          ids: ['course'],
+          match: ['多久', '多长时间', '什么时候', '几年', '几个月', '病程'],
+          reply: '大概一两年了，刚开始没太在意，最近发现睡觉张嘴和牙齿不齐都更明显。',
+        },
+      ];
+
+      const standardPath = [
+        '确认主诉与病程：了解家长主要担心的问题、牙齿变化和症状持续时间。',
+        '追问鼻部通气：鼻塞、换季加重、喷嚏、清涕等过敏性鼻炎线索。',
+        '追问睡眠呼吸：询问睡觉是否打鼾、睡觉是否张口。',
+        '排查口腔不良习惯：询问吮指、咬唇、吐舌等习惯；问到其中一类即可视为已进入病因排查模块。',
+        '追问耳鼻喉病史：是否就诊、腺样体与扁桃体检查情况。',
+      ];
+
+      function Icon({ name, size = 18, className = '' }) {
+        return <i data-lucide={name} style={{ width: size, height: size }} className={className}></i>;
+      }
+
+      function includesAny(text, words) {
+        return words.some((word) => text.includes(word));
+      }
+
+      function typeMessage(fullText, onUpdate, onComplete) {
+        const minDuration = 500;
+        const maxDuration = 1800;
+        const baseSpeed = 18;
+        const totalDuration = Math.min(maxDuration, Math.max(minDuration, fullText.length * baseSpeed));
+        const stepTime = Math.max(8, totalDuration / Math.max(1, fullText.length));
+        let index = 0;
+        const timer = setInterval(() => {
+          index += 1;
+          onUpdate(fullText.slice(0, index));
+          if (index >= fullText.length) {
+            clearInterval(timer);
+            onComplete?.();
+          }
+        }, stepTime);
+        return timer;
+      }
+
+      function hasOralHabitCoverage(covered) {
+        return oralHabitModuleIds.some((id) => covered.has(id));
+      }
+
+      function getCoveredItems(covered) {
+        const items = historyItems.filter((item) => covered.has(item.id) && !hiddenMissingIds.includes(item.id));
+        if (hasOralHabitCoverage(covered) && !items.some((item) => item.id === 'oralHabitsSummary')) {
+          items.push({ id: 'oralHabitsSummary', label: '口腔不良习惯 / 病因排查' });
+        }
+        if (covered.has('mouthBreath') && !items.some((item) => item.id === 'mouthBreathSummary')) {
+          items.push({ id: 'mouthBreathSummary', label: '口呼吸相关线索' });
+        }
+        if (covered.has('dayMouthOpen') && !items.some((item) => item.id === 'dayMouthOpen')) {
+          items.push({ id: 'dayMouthOpen', label: '白天张口表现' });
+        }
+        if (covered.has('mouthSleep') && !items.some((item) => item.id === 'mouthSleep')) {
+          items.push({ id: 'mouthSleep', label: '张口睡眠' });
+        }
+        return items;
+      }
+
+      function getFeedbackBuckets(covered) {
+        const criticalMissing = criticalMissingConfig
+          .filter((item) => !item.covered(covered))
+          .map((item) => ({ id: item.id, label: item.label }));
+        const supplemental = supplementalConfig
+          .filter((item) => !item.covered(covered))
+          .map((item) => ({ id: item.id, label: item.label }));
+        return { criticalMissing, supplemental };
+      }
+
+      function evaluateQuestion(question) {
+        const normalized = question.replace(/\s/g, '');
+        const asksChiefConcern = includesAny(normalized, ['牙齿怎么了', '为什么来就诊', '主要因为什么', '最担心', '担心哪方面', '牙齿有什么变化', '牙齿突不突', '牙齿是不是越来越突', '脸型变化', '脸型有没有变化', '下巴后缩', '面型不好看']);
+        if (asksChiefConcern) {
+          return {
+            coveredIds: ['course', 'chiefConcern', 'dentalChangeClue'],
+            reply: '我觉得他牙齿这两年越来越突，脸型也比以前差好多。我不确定这是不是别人说的什么下颌后缩，所以想来看看是不是需要矫正。',
+          };
+        }
+
+        const asksCourseOnly = includesAny(normalized, ['这种情况多久了', '大概多久了', '多久了', '什么时候发现', '什么时候开始', '发现多久', '多长时间']);
+        if (asksCourseOnly) {
+          return {
+            coveredIds: ['course', 'chiefConcern', 'dentalChangeClue'],
+            reply: '大概这两年比较明显，尤其最近一年我觉得牙齿和脸型变化更明显了。',
+          };
+        }
+
+        const asksExplicitDaytime = includesAny(normalized, ['白天', '清醒', '看电视', '写作业', '发呆']);
+        const asksDaytimeMouthOpen =
+          (
+            includesAny(normalized, ['平时', '白天', '清醒', '看电视', '写作业', '发呆']) &&
+            includesAny(normalized, ['张嘴', '张开嘴', '张着嘴', '张口', '嘴巴张开', '嘴巴会张开', '用嘴呼吸', '口呼吸', '嘴合不上', '合不上'])
+          ) ||
+          includesAny(normalized, ['平时张嘴', '平时张口', '经常张嘴', '经常张口', '经常张开嘴', '清醒时张嘴', '清醒时张口', '嘴巴经常张开', '嘴巴总是张着', '平时嘴巴合不上', '平时用嘴呼吸']);
+        if (asksDaytimeMouthOpen) {
+          return {
+            coveredIds: ['dayMouthOpen', 'mouthBreath'],
+            reply: asksExplicitDaytime
+              ? '白天确实偶尔会看到他的嘴巴是张开的，尤其看电视、写作业或者发呆的时候比较明显，但没有晚上睡觉时那么明显。'
+              : '您是问白天还是晚上呢？白天确实偶尔会看到他的嘴巴是张开的，尤其看电视、写作业或者发呆的时候比较明显，但晚上睡觉时会更明显一些。',
+          };
+        }
+
+        const asksNasalBreathing = includesAny(normalized, ['鼻子透气', '鼻子通气', '鼻通气', '鼻呼吸', '鼻子堵', '鼻子不通', '鼻塞', '通不通', '顺不顺畅']);
+        if (asksNasalBreathing) {
+          return {
+            coveredIds: ['nasal', 'seasonal', 'sneeze', 'allergicRhinitis'],
+            reply: '平时还好，但感冒的时候鼻子会不太透气。换季的时候也会有点鼻塞、打喷嚏、流清鼻涕，医生以前说可能有轻度过敏性鼻炎。',
+          };
+        }
+
+        if (includesAny(normalized, ['鼻炎', '过敏性鼻炎'])) {
+          return {
+            coveredIds: ['nasal', 'seasonal', 'sneeze', 'allergicRhinitis'],
+            reply: '没有特别系统查过，但以前医生说可能有点过敏性鼻炎，换季的时候症状会明显一些。',
+          };
+        }
+
+        if (includesAny(normalized, ['为什么总是张嘴', '为什么张嘴', '为什么张口', '总是张嘴', '总张嘴'])) {
+          return {
+            coveredIds: ['dayMouthOpen', 'mouthBreath', 'nasal'],
+            reply: '我一开始也以为是习惯问题，但后来发现他鼻子不通的时候张嘴更明显，所以也担心是不是跟鼻子有关。',
+          };
+        }
+
+        const asksSleepMouthOpen = includesAny(normalized, ['睡觉', '睡眠', '晚上', '夜间', '睡着以后']) && includesAny(normalized, ['张嘴', '张口', '嘴巴张开', '嘴巴是张开', '嘴巴是张开的', '嘴合不上', '闭不上嘴', '口呼吸', '用嘴呼吸']);
+        if (asksSleepMouthOpen) {
+          return {
+            coveredIds: ['mouthSleep'],
+            reply: '睡觉的时候好像嘴巴也是张开的，尤其睡熟以后比较明显。',
+          };
+        }
+
+        const asksSnore = includesAny(normalized, ['打鼾', '打呼', '打呼噜', '呼噜', '鼾声', '呼吸声音大']);
+        if (asksSnore) {
+          return {
+            coveredIds: ['snore'],
+            reply: '睡觉偶尔有打呼噜，不是特别响，但鼻子不通的时候会更明显一点。',
+          };
+        }
+
+        const asksMorningDryMouth = includesAny(normalized, ['早上起来嘴巴干', '早上口干', '晨起口干', '会不会口干', '嘴巴干', '口干', '早上要不要喝水', '起床口唇干', '嘴唇干']);
+        if (asksMorningDryMouth) {
+          return {
+            coveredIds: ['dryMouth'],
+            reply: '会的，早上起来有时候会说嘴巴干，嘴唇也有点干，所以我才觉得他晚上可能一直张着嘴。',
+          };
+        }
+
+        const asksOralHabit = includesAny(normalized, ['吮指', '吸手指', '咬唇', '咬下唇', '吐舌', '伸舌', '舌头顶牙', '异常吞咽', '偏侧咀嚼', '单侧咀嚼', '口腔习惯', '不良习惯', '咬东西', '咬笔', '咬指甲']);
+        if (asksOralHabit) {
+          const coveredIds = ['oralHabits', 'etiology'];
+          const replies = [];
+          if (includesAny(normalized, ['吮指', '吸手指'])) {
+            coveredIds.push('thumb');
+            replies.push('吸手指倒是没有，小时候也不明显。');
+          }
+          if (includesAny(normalized, ['咬唇', '咬下唇', '咬嘴唇'])) {
+            coveredIds.push('lipBite');
+            replies.push('有时候会咬下嘴唇，尤其看电视或者发呆的时候比较明显。');
+          }
+          if (includesAny(normalized, ['吐舌', '伸舌', '舌头顶牙'])) {
+            coveredIds.push('tongue');
+            replies.push('吐舌头我没有特别发现，就是嘴巴经常合不上，有时候看起来舌头位置好像比较低。');
+          }
+          if (includesAny(normalized, ['异常吞咽', '吞咽方式', '吞咽'])) {
+            coveredIds.push('swallow');
+            replies.push('异常吞咽这个我不太会判断，平时吃饭没有明显呛咳，但具体吞咽方式我们没有注意过。');
+          }
+          if (includesAny(normalized, ['偏侧咀嚼', '单侧咀嚼'])) {
+            coveredIds.push('unilateralChew');
+            replies.push('偏侧咀嚼这个我没有特别注意，好像没有固定只用一边吃东西。');
+          }
+          if (includesAny(normalized, ['咬东西', '咬笔', '咬指甲'])) {
+            replies.push('咬笔、咬指甲这些我没明显发现，平时更明显的是偶尔咬下嘴唇。');
+          }
+          if (!replies.length) {
+            replies.push('吸手指倒是没有，小时候也不明显。有时候会咬下嘴唇，尤其看电视或者发呆的时候比较明显。吐舌头我没有特别发现，就是嘴巴经常合不上。');
+          }
+          return {
+            coveredIds: Array.from(new Set(coveredIds)),
+            reply: replies.join(''),
+          };
+        }
+
+        const direct = historyItems.filter((item) => includesAny(normalized, item.keywords)).map((item) => item.id);
+        const rule = parentReplyRules.find((entry) => includesAny(normalized, entry.match));
+        return {
+          coveredIds: Array.from(new Set([...(rule?.ids || []), ...direct])),
+          reply: rule?.reply || '您是想了解他平时呼吸、睡觉，还是牙齿变化这方面呢？我可以根据平时观察到的情况说一下。',
+        };
+      }
+
+      function computeDimensionScores(covered) {
+        return dimensionOrder.map((dimension) => {
+          if (dimension === '主诉病程') {
+            let score = 0;
+            if (covered.has('chiefConcern') || covered.has('dentalChangeClue')) score += 55;
+            if (covered.has('course')) score += 25;
+            if (covered.has('dayMouthOpen') || covered.has('mouthBreath')) score += 20;
+            score = Math.min(100, score);
+            return { dimension, score, total: 3, covered: score ? 1 : 0 };
+          }
+          if (dimension === '睡眠呼吸') {
+            const coveredCount = ['snore', 'mouthSleep'].filter((id) => covered.has(id)).length;
+            return { dimension, score: Math.round((coveredCount / 2) * 100), total: 2, covered: coveredCount };
+          }
+          if (dimension === '口腔习惯与病因排查') {
+            const score = hasOralHabitCoverage(covered) ? 100 : 0;
+            return { dimension, score, total: 1, covered: score ? 1 : 0 };
+          }
+          const items = historyItems.filter((item) => item.dimension === dimension);
+          const scoreItems = items.filter((item) => item.id !== 'mouthBreath');
+          const coveredItems = scoreItems.filter((item) => covered.has(item.id));
+          const score = Math.round((coveredItems.length / scoreItems.length) * 100);
+          return { dimension, score, total: scoreItems.length, covered: coveredItems.length };
+        });
+      }
+
+      function scoreFromDimensions(scores) {
+        return Math.round(scores.reduce((sum, item) => sum + item.score, 0) / scores.length);
+      }
+
+      function getThinkingHint(covered, questionLog) {
+        const recent = questionLog.slice(-3).join(' ');
+        const dentalFocus = ['牙', '牙齿', '牙列', '前突', '龅牙', '不齐'].some((word) => recent.includes(word));
+        const airwayAsked = covered.has('nasal') || covered.has('snore') || covered.has('mouthSleep');
+        const entAsked = covered.has('entVisit') || covered.has('adenoid') || covered.has('tonsil');
+        if (dentalFocus && !airwayAsked) {
+          return '目前问诊集中在牙列表现，建议进一步追问气道和睡眠相关症状。';
+        }
+        if ((covered.has('nasal') || covered.has('snore')) && !entAsked) {
+          return '已发现气道相关线索，建议继续追问耳鼻喉相关病史。';
+        }
+        if (covered.has('etiology') || covered.has('oralHabits') || covered.has('familyHistory')) {
+          return '已完成部分病因排查。建议继续结合气道症状、睡眠表现和耳鼻喉病史，判断口呼吸是否为主要影响因素。';
+        }
+        return '建议按“主诉病程 - 鼻部通气 - 睡眠呼吸 - 口腔习惯 - 颌面发育 - 耳鼻喉病史”的路径推进问诊。';
+      }
+
+      function generateReport(covered, scores, totalScore) {
+        const coveredItems = getCoveredItems(covered);
+        const { criticalMissing, supplemental } = getFeedbackBuckets(covered);
+        const habitNote = hasOralHabitCoverage(covered)
+          ? '已进行口腔不良习惯相关排查；如需进一步完善，可继续追问咬唇、吐舌或异常吞咽等细节。'
+          : '未询问口腔不良习惯及其他病因排查内容。';
+        const airwayStrong = covered.has('nasal') && covered.has('snore') && (covered.has('adenoid') || covered.has('tonsil'));
+        const feedback = airwayStrong
+          ? '已能从牙列问题延伸到气道、睡眠与耳鼻喉线索，临床问诊链条较完整。建议进一步追问症状持续时间与既往干预。'
+          : '目前仍需加强从口腔表现追溯气道病因的意识，尤其要把鼻部通气、睡眠呼吸和腺样体/扁桃体检查串联起来。';
+        return { totalScore, coveredItems, criticalMissing, supplemental, habitNote, scores, feedback, standardPath };
+      }
+
+      function InquiryPage({ onHome }) {
+        const [input, setInput] = useState('');
+        const [coveredIds, setCoveredIds] = useState(new Set());
+        const [questionLog, setQuestionLog] = useState([]);
+        const [messages, setMessages] = useState([]);
+        const [report, setReport] = useState(null);
+        const [toast, setToast] = useState('');
+        const [isAiTyping, setIsAiTyping] = useState(false);
+        const chatRef = useRef(null);
+        const typingTimerRef = useRef(null);
+        const thinkingTimerRef = useRef(null);
+
+        const covered = useMemo(() => new Set(coveredIds), [coveredIds]);
+        const scores = useMemo(() => computeDimensionScores(covered), [covered]);
+        const totalScore = useMemo(() => scoreFromDimensions(scores), [scores]);
+        const hint = useMemo(() => getThinkingHint(covered, questionLog), [covered, questionLog]);
+        const coveredItems = useMemo(() => getCoveredItems(covered), [covered]);
+        const feedbackBuckets = useMemo(() => getFeedbackBuckets(covered), [covered]);
+
+        useEffect(() => {
+          if (window.lucide) window.lucide.createIcons();
+        });
+
+        useEffect(() => {
+          if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight;
+        }, [messages]);
+
+        function submitQuestion() {
+          const question = input.trim();
+          if (!question || isAiTyping) return;
+          const result = evaluateQuestion(question);
+          const parentMessageId = `parent-${Date.now()}`;
+          setIsAiTyping(true);
+          setMessages((current) => [
+            ...current,
+            { id: `student-${Date.now()}`, role: 'student', text: question },
+            { id: parentMessageId, role: 'parent', text: 'AI 家长正在思考...', isThinking: true, isTyping: true },
+          ]);
+          setInput('');
+          thinkingTimerRef.current = setTimeout(() => {
+            setMessages((current) => current.map((message) => (
+              message.id === parentMessageId ? { ...message, text: '', isThinking: false, isTyping: true } : message
+            )));
+            typingTimerRef.current = typeMessage(
+              result.reply,
+              (partialText) => {
+                setMessages((current) => current.map((message) => (
+                  message.id === parentMessageId ? { ...message, text: partialText, isThinking: false, isTyping: true } : message
+                )));
+              },
+              () => {
+                setMessages((current) => current.map((message) => (
+                  message.id === parentMessageId ? { ...message, text: result.reply, isThinking: false, isTyping: false } : message
+                )));
+                setQuestionLog((current) => [...current, question]);
+                setCoveredIds((current) => new Set([...current, ...result.coveredIds]));
+                setIsAiTyping(false);
+                typingTimerRef.current = null;
+              }
+            );
+          }, 420);
+        }
+
+        function showStandardPath() {
+          setToast('已打开标准示范路径：请从主诉病程逐步追问到耳鼻喉病史。');
+          setTimeout(() => setToast(''), 2400);
+        }
+
+        function endInquiry() {
+          setReport(generateReport(covered, scores, totalScore));
+        }
+
+        function resetInterview() {
+          if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
+          if (typingTimerRef.current) clearInterval(typingTimerRef.current);
+          thinkingTimerRef.current = null;
+          typingTimerRef.current = null;
+          setMessages([]);
+          setInput('');
+          setCoveredIds(new Set());
+          setQuestionLog([]);
+          setReport(null);
+          setIsAiTyping(false);
+          setToast('问诊训练已重新开始。');
+          setTimeout(() => setToast(''), 1800);
+        }
+
+        return (
+          <div className="h-screen w-screen p-4 text-medical-ink">
+            <main className="grid-bg mx-auto flex h-full max-w-[1680px] flex-col rounded-[24px] border border-blue-200/80 bg-white/70 p-4 shadow-card backdrop-blur">
+              <Header onHome={onHome} onEnd={endInquiry} onReset={resetInterview} onToast={setToast} />
+
+              <section className="mt-4 grid min-h-0 flex-1 grid-cols-[1.02fr_1.48fr_1.18fr] gap-4">
+                <LeftPanel messages={messages} chatRef={chatRef} />
+                <CenterPanel
+                  input={input}
+                  setInput={setInput}
+                  submitQuestion={submitQuestion}
+                  showStandardPath={showStandardPath}
+                  scores={scores}
+                  hint={hint}
+                  toast={toast}
+                  isAiTyping={isAiTyping}
+                />
+                <RightPanel scores={scores} totalScore={totalScore} coveredItems={coveredItems} feedbackBuckets={feedbackBuckets} />
+              </section>
+            </main>
+            {report && <ReportModal report={report} onClose={() => setReport(null)} />}
+          </div>
+        );
+      }
+
+      function Header({ onHome, onEnd, onReset, onToast }) {
+        return (
+          <header className="flex h-[96px] items-center justify-between rounded-[20px] border border-blue-100 bg-white/85 px-7 shadow-soft">
+            <div className="flex items-center gap-4">
+              <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-cyan-400 shadow-soft">
+                <Icon name="stethoscope" size={36} className="text-white" />
+                <span className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-white/80"></span>
+              </div>
+              <div>
+                <h1 className="text-[28px] font-black tracking-[0.02em] text-[#102052]">一呼一吸 AI 标准化问诊训练系统</h1>
+                <p className="mt-1 text-[17px] font-medium text-blue-900/65">口呼吸相关错𬌗畸形问诊模拟与即时反馈</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-[18px] border border-dashed border-blue-300 bg-blue-50/60 p-3">
+              <ActionButton testId="back-home" icon="house" label="返回首页" onClick={onHome} />
+              <ActionButton icon="folder-symlink" label="病例切换" onClick={() => onToast('当前原型内置小夫病例，后续可扩展多病例。')} />
+              <ActionButton icon="graduation-cap" label="教学模式" primary onClick={() => onToast('教学模式已启用：右侧会实时提示覆盖与漏问。')} />
+              <ActionButton icon="rotate-ccw" label="重新开始" onClick={onReset} />
+              <button data-testid="end-inquiry" onClick={onEnd} className="flex h-12 items-center gap-2 rounded-xl border border-red-100 bg-white px-5 text-[16px] font-bold text-red-600 shadow-sm transition hover:bg-red-50">
+                <Icon name="power" size={20} />
+                结束问诊
+              </button>
+            </div>
+          </header>
+        );
+      }
+
+      function ActionButton({ testId, icon, label, primary, onClick }) {
+        return (
+          <button data-testid={testId} onClick={onClick} className={`flex h-12 items-center gap-2 rounded-xl border px-5 text-[15px] font-bold shadow-sm transition ${primary ? 'border-blue-100 bg-white text-blue-700 hover:bg-blue-50' : 'border-blue-100 bg-white text-blue-950 hover:bg-blue-50'}`}>
+            <Icon name={icon} size={19} />
+            {label}
+          </button>
+        );
+      }
+
+      function LeftPanel({ messages, chatRef }) {
+        return (
+          <aside className="flex min-h-0 flex-col gap-3">
+            <Card className="flex h-[140px] items-center gap-5 p-5">
+              <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-sky-100 to-blue-200 ring-8 ring-blue-50">
+                {/* 替换为小夫头像图片 */}
+                <img src={caseProfile.avatar} alt="小夫头像" className="h-full w-full object-cover" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-black tracking-wide text-blue-900/45">患者姓名</div>
+                <div className="mt-1 text-[30px] font-black leading-none text-medical-ink">{caseProfile.name}</div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {[caseProfile.child, caseProfile.context, caseProfile.visit].map((tag, index) => (
+                    <span key={tag} className={`rounded-lg px-3 py-1 text-sm font-bold ${index === 1 ? 'bg-emerald-50 text-emerald-700' : index === 2 ? 'bg-indigo-50 text-indigo-700' : 'bg-blue-50 text-blue-700'}`}>{tag}</span>
+                  ))}
+                </div>
+              </div>
+            </Card>
+
+            <Card className="relative h-[94px] p-5">
+              <div className="text-[16px] font-black text-blue-700">主诉</div>
+              <div className="mt-3 text-[18px] font-bold">{caseProfile.chief}</div>
+              <Icon name="quote" size={44} className="absolute right-5 top-5 text-blue-100" />
+            </Card>
+
+            <Card className="min-h-0 flex-1 border-dashed border-blue-300 p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-[18px] font-black">AI 家长对话区</h2>
+                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">标准化病史采集</span>
+              </div>
+              <div ref={chatRef} className="thin-scroll h-[calc(100%-54px)] overflow-y-auto pr-2">
+                {messages.length === 0 ? (
+                  <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-blue-200 bg-blue-50/45 p-6 text-center text-sm font-semibold leading-relaxed text-blue-900/55">
+                    请从第一个问诊问题开始。AI 家长不会主动透露全部病史，需要通过追问获取信息。
+                  </div>
+                ) : (
+                  messages.map((message, index) => <ChatBubble key={message.id || index} message={message} />)
+                )}
+              </div>
+              <div className="mt-2 flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">
+                <Icon name="info" size={15} />
+                AI 不会主动透露全部病史，需通过追问获取信息
+              </div>
+            </Card>
+          </aside>
+        );
+      }
+
+      function ChatBubble({ message }) {
+        const isParent = message.role === 'parent';
+        return (
+          <div className={`mb-3 flex ${isParent ? 'justify-end' : 'justify-start'}`}>
+            <div className={`max-w-[86%] ${isParent ? 'text-right' : 'text-left'}`}>
+              <div className="mb-1 text-xs font-bold text-slate-500">{isParent ? 'AI家长' : '学生'}</div>
+              <div className={`rounded-2xl px-4 py-3 text-[14px] leading-relaxed shadow-sm ${isParent ? 'rounded-tr-md border border-blue-100 bg-white text-slate-700' : 'rounded-tl-md bg-blue-100 text-blue-950'}`}>
+                {message.isThinking ? <span className="text-blue-600/70">AI 家长正在思考...</span> : message.text}
+                {message.isTyping && !message.isThinking && <span className="typing-cursor">|</span>}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      function CenterPanel({ input, setInput, submitQuestion, showStandardPath, scores, hint, toast, isAiTyping }) {
+        return (
+          <section className="flex min-h-0 flex-col gap-4">
+            <Card className="p-6 shadow-card">
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white">
+                    <Icon name="message-square-text" size={20} />
+                  </div>
+                  <h2 className="text-[24px] font-black">学生问诊输入区</h2>
+                </div>
+                <span className="rounded-full border border-blue-200 px-3 py-1 text-sm font-bold text-blue-700">学生输入区</span>
+              </div>
+              <textarea
+                data-testid="question-input"
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (!isAiTyping && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submitQuestion();
+                }}
+                maxLength={200}
+                placeholder="请输入你的问诊问题..."
+                className="h-[178px] w-full resize-none rounded-2xl border border-blue-300 bg-white/95 p-5 text-[17px] leading-relaxed text-slate-700 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+              />
+              <div className="mt-2 text-right text-sm font-medium text-slate-400">{input.length} / 200</div>
+              <div className="mt-3 grid grid-cols-3 gap-3">
+                <button data-testid="send-question" disabled={isAiTyping} onClick={submitQuestion} className={`flex h-14 items-center justify-center gap-2 rounded-xl text-[17px] font-black text-white shadow-soft transition ${isAiTyping ? 'cursor-not-allowed bg-blue-400' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                  <Icon name={isAiTyping ? 'loader-circle' : 'send'} size={21} /> {isAiTyping ? '回复中...' : '发送问题'}
+                </button>
+                <button onClick={() => setInput('孩子睡觉时有没有打鼾或者张口呼吸？')} className="flex h-14 items-center justify-center gap-2 rounded-xl border border-blue-100 bg-slate-50 text-[16px] font-bold text-blue-900 shadow-sm transition hover:bg-blue-50">
+                  <Icon name="mic" size={21} /> 语音输入
+                </button>
+                <button onClick={showStandardPath} className="flex h-14 items-center justify-center gap-2 rounded-xl border border-blue-100 bg-slate-50 text-[16px] font-bold text-blue-900 shadow-sm transition hover:bg-blue-50">
+                  <Icon name="star" size={21} /> 标准示范
+                </button>
+              </div>
+            </Card>
+
+            <Card className="p-5">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-[18px] font-black">当前问诊路径</h2>
+                <span className="text-sm font-bold text-blue-700">问诊路径提示</span>
+              </div>
+              <div className="grid grid-cols-5 gap-3">
+                {pathSteps.map((step) => {
+                  const score = scores.find((item) => item.dimension === step.dimension)?.score || 0;
+                  const active = score > 0;
+                  const complete = score >= 80;
+                  return (
+                    <div key={step.label} className={`flex h-[92px] flex-col items-center justify-center gap-2 rounded-2xl border text-center transition ${complete ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : active ? 'border-blue-400 bg-blue-50 text-blue-700 ring-2 ring-blue-100' : 'border-slate-200 bg-white text-slate-500'}`}>
+                      <Icon name={complete ? 'circle-check' : step.icon} size={26} />
+                      <span className="text-sm font-black">{step.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+
+            <Card className="relative flex flex-1 items-center gap-5 p-6">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                <Icon name="lightbulb" size={36} />
+              </div>
+              <div>
+                <div className="mb-2 text-[19px] font-black">即时纠错提示</div>
+                <p className="text-[16px] font-bold leading-relaxed text-slate-700">{hint}</p>
+                <p className="mt-3 text-sm font-medium text-blue-900/55">完善气道相关信息有助于判断口呼吸原因及严重程度。</p>
+              </div>
+              {toast && <div className="absolute bottom-5 right-5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-soft">{toast}</div>}
+            </Card>
+          </section>
+        );
+      }
+
+      function RightPanel({ scores, totalScore, coveredItems, feedbackBuckets }) {
+        return (
+          <aside className="flex min-h-0 flex-col gap-3">
+            <Card className="p-4">
+              <div className="mb-3 flex items-center gap-2 text-[19px] font-black">
+                <Icon name="chart-column-increasing" size={22} className="text-blue-700" />
+                实时评分与反馈
+              </div>
+              <div className="flex h-[122px] items-center gap-8 rounded-2xl border border-blue-100 bg-white px-6">
+                <ScoreRing score={totalScore} />
+                <div>
+                  <div className="text-[48px] font-black leading-none text-blue-600">{totalScore}<span className="ml-2 text-2xl font-semibold text-slate-400">/ 100</span></div>
+                  <div className="mt-2 text-[15px] font-bold text-slate-600">综合得分</div>
+                </div>
+              </div>
+            </Card>
+
+            <Card className="min-h-0 flex-[1.08] border-dashed border-blue-300 p-5">
+              <FeedbackLists coveredItems={coveredItems} feedbackBuckets={feedbackBuckets} />
+            </Card>
+
+            <Card className="flex-[0.95] p-5">
+              <div className="mb-4 text-[18px] font-black">各维度得分 <span className="text-sm font-bold text-slate-400">（共{scores.length}项）</span></div>
+              <div className="space-y-3">
+                {scores.map((item) => (
+                  <div key={item.dimension} className="grid grid-cols-[90px_1fr_58px] items-center gap-3">
+                    <div className="flex items-center gap-2 text-sm font-bold text-blue-950">
+                      <Icon name={dimensionIcon(item.dimension)} size={17} className="text-blue-600" />
+                      {item.dimension}
+                    </div>
+                    <div className="h-2.5 rounded-full bg-slate-200">
+                      <div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${item.score}%` }}></div>
+                    </div>
+                    <div className="text-right text-sm font-bold text-slate-500">{item.score}/100</div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </aside>
+        );
+      }
+
+      function FeedbackLists({ coveredItems, feedbackBuckets }) {
+        const criticalMissing = feedbackBuckets.criticalMissing;
+        const supplemental = feedbackBuckets.supplemental;
+        return (
+          <div className="thin-scroll flex h-full flex-col overflow-y-auto pr-1">
+            <div className="mb-3 flex items-center gap-2 text-[17px] font-black">
+              <Icon name="circle-check" size={20} className="text-emerald-600" /> 已覆盖项目
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {coveredItems.length === 0 ? (
+                <div className="col-span-2 rounded-xl border border-dashed border-emerald-100 bg-emerald-50/50 px-3 py-2 text-center text-xs font-bold text-emerald-700/70">
+                  暂无已覆盖项目
+                </div>
+              ) : (
+                coveredItems.slice(0, 8).map((item) => (
+                  <div key={item.id} className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                    <Icon name="check" size={14} /> {item.label}
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="my-2.5 h-px bg-blue-100"></div>
+            <div className="mb-2 flex items-center gap-2 text-[17px] font-black">
+              <Icon name="circle-alert" size={20} className="text-orange-500" /> 待追问项目
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {criticalMissing.slice(0, 8).map((item) => (
+                <div key={item.id} className="flex items-center gap-2 rounded-xl bg-orange-50 px-3 py-1.5 text-xs font-bold text-orange-700">
+                  <Icon name="badge-alert" size={15} /> {item.label}
+                </div>
+              ))}
+            </div>
+            <div className="mb-2 mt-2.5 flex items-center gap-2 text-[16px] font-black text-blue-950">
+              <Icon name="list-plus" size={18} className="text-blue-600" /> 可补充追问
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {supplemental.slice(0, 4).map((item) => (
+                <div key={item.id} className="flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
+                  <Icon name="plus" size={14} /> {item.label}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      function ScoreRing({ score }) {
+        const radius = 44;
+        const circumference = 2 * Math.PI * radius;
+        const offset = circumference - (score / 100) * circumference;
+        return (
+          <svg width="112" height="112" viewBox="0 0 112 112" className="-rotate-90">
+            <circle cx="56" cy="56" r={radius} stroke="#dbe6f7" strokeWidth="10" fill="none" />
+            <circle cx="56" cy="56" r={radius} stroke="#2563eb" strokeWidth="10" fill="none" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset} className="transition-all duration-500" />
+          </svg>
+        );
+      }
+
+      function Card({ children, className = '', ...props }) {
+        return <div {...props} className={`rounded-[18px] border border-blue-100/90 bg-white/88 shadow-card backdrop-blur ${className}`}>{children}</div>;
+      }
+
+      function dimensionIcon(dimension) {
+        return {
+          主诉病程: 'calendar-days',
+          鼻部通气: 'wind',
+          睡眠呼吸: 'moon',
+          口腔习惯与病因排查: 'badge-check',
+          耳鼻喉病史: 'ear',
+        }[dimension] || 'activity';
+      }
+
+      function ReportModal({ report, onClose }) {
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-8 backdrop-blur-sm">
+            <div className="max-h-[88vh] w-[980px] overflow-hidden rounded-[26px] border border-blue-100 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-blue-100 bg-blue-50 px-8 py-5">
+                <div>
+                  <div className="text-2xl font-black text-medical-ink">问诊结束反馈报告</div>
+                  <div className="mt-1 text-sm font-bold text-blue-700">标准化问诊覆盖、漏问提醒与临床思维建议</div>
+                </div>
+                <button onClick={onClose} className="rounded-xl bg-white p-2 text-blue-800 shadow-sm hover:bg-blue-100">
+                  <Icon name="x" size={24} />
+                </button>
+              </div>
+              <div className="thin-scroll max-h-[calc(88vh-92px)] overflow-y-auto p-8">
+                <div className="grid grid-cols-[220px_1fr] gap-6">
+                  <div className="rounded-3xl bg-blue-600 p-6 text-white shadow-soft">
+                    <div className="text-sm font-bold opacity-80">综合得分</div>
+                    <div className="mt-3 text-6xl font-black">{report.totalScore}</div>
+                    <div className="mt-2 text-lg font-semibold opacity-85">/ 100</div>
+                  </div>
+                  <div className="rounded-3xl border border-blue-100 bg-slate-50 p-6">
+                    <div className="mb-3 text-lg font-black">临床思维反馈</div>
+                    <p className="text-[16px] font-medium leading-relaxed text-slate-700">{report.feedback}</p>
+                  </div>
+                </div>
+                <div className="mt-6 grid grid-cols-2 gap-5">
+                  <ReportBlock title="已覆盖内容" icon="circle-check" tone="green" items={report.coveredItems.map((item) => item.label)} />
+                  <ReportBlock title="关键漏问" icon="circle-alert" tone="orange" items={report.criticalMissing.map((item) => item.label)} />
+                </div>
+                <div className="mt-5 grid grid-cols-2 gap-5">
+                  <ReportBlock title="可补充追问" icon="list-plus" tone="blue" items={report.supplemental.map((item) => item.label)} />
+                  <ReportBlock title="病因排查提示" icon="badge-check" tone="blue" items={[report.habitNote]} />
+                </div>
+                <div className="mt-6 rounded-3xl border border-blue-100 bg-white p-6">
+                  <div className="mb-4 flex items-center gap-2 text-lg font-black">
+                    <Icon name="route" size={21} className="text-blue-600" /> 标准问诊示范路径
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    {report.standardPath.map((item, index) => (
+                      <div key={item} className="rounded-2xl bg-blue-50 px-4 py-3 text-sm font-bold leading-relaxed text-blue-950">
+                        <span className="mr-2 text-blue-600">{index + 1}.</span>{item}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      function ReportBlock({ title, icon, tone, items }) {
+        const isGreen = tone === 'green';
+        const isBlue = tone === 'blue';
+        return (
+          <div className="rounded-3xl border border-blue-100 bg-white p-6">
+            <div className={`mb-4 flex items-center gap-2 text-lg font-black ${isGreen ? 'text-emerald-700' : isBlue ? 'text-blue-700' : 'text-orange-700'}`}>
+              <Icon name={icon} size={21} /> {title}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {items.length ? items.map((item) => (
+                <span key={item} className={`rounded-full px-3 py-1.5 text-sm font-bold ${isGreen ? 'bg-emerald-50 text-emerald-700' : isBlue ? 'bg-blue-50 text-blue-700' : 'bg-orange-50 text-orange-700'}`}>{item}</span>
+              )) : <span className="text-sm font-bold text-slate-400">无</span>}
+            </div>
+          </div>
+        );
+      }
+
+      const mechanismCorrectOrder = ['airway', 'mouth', 'tongue', 'muscle', 'jaw'];
+      const mechanismCards = {
+        airway: {
+          title: '上气道阻塞',
+          image: './assets/mechanism/airway-obstruction.png',
+          summary: '腺样体或扁桃体等因素使鼻咽气道受阻，鼻呼吸效率下降。',
+        },
+        mouth: {
+          title: '口呼吸形成',
+          image: './assets/mechanism/mouth-breathing.png',
+          summary: '患儿转为张口呼吸，口唇闭合和鼻呼吸模式被打破。',
+        },
+        tongue: {
+          title: '舌位下降',
+          image: './assets/mechanism/tongue-lowering.png',
+          summary: '舌体位置下降，失去对上颌牙弓的正常支撑。',
+        },
+        muscle: {
+          title: '肌功能失衡',
+          image: './assets/mechanism/muscle-imbalance.png',
+          summary: '口周肌、颊肌和舌肌力量关系改变，牙弓受力失衡。',
+        },
+        jaw: {
+          title: '颌骨发育异常',
+          image: './assets/mechanism/jaw-development.png',
+          summary: '长期功能异常逐步影响颌骨与牙弓发育，形成错𬌗畸形风险。',
+        },
+      };
+
+      function shuffleCards(cards) {
+        const copy = [...cards];
+        for (let index = copy.length - 1; index > 0; index -= 1) {
+          const swapIndex = Math.floor(Math.random() * (index + 1));
+          [copy[index], copy[swapIndex]] = [copy[swapIndex], copy[index]];
+        }
+        return copy;
+      }
+
+      function App() {
+        const [page, setPage] = useState('home');
+        useEffect(() => {
+          if (window.lucide) window.lucide.createIcons();
+        });
+        if (page === 'inquiry') return <InquiryPage onHome={() => setPage('home')} />;
+        if (page === 'mechanism') return <MechanismPage onHome={() => setPage('home')} />;
+        return <HomePage onEnterInquiry={() => setPage('inquiry')} onEnterMechanism={() => setPage('mechanism')} />;
+      }
+
+      function HomePage({ onEnterInquiry, onEnterMechanism }) {
+        return (
+          <div className="h-screen w-screen overflow-y-auto overflow-x-hidden text-medical-ink">
+            <div className="mx-auto flex min-h-full max-w-[1680px] flex-col px-16 py-10">
+              <PlatformHeader right={<div className="flex items-center gap-8 text-[16px] font-bold text-blue-950/80"><span className="flex items-center gap-2"><Icon name="graduation-cap" size={19} />教学模式</span><span className="flex items-center gap-2"><Icon name="circle-info" size={19} />关于系统</span><button className="flex items-center gap-2 rounded-xl border border-blue-400 bg-white px-5 py-3 text-blue-700 shadow-sm"><Icon name="user" size={18} />登录 / 注册</button></div>} />
+
+              <section className="flex flex-1 flex-col items-center justify-center pb-8">
+                <div className="relative w-full text-center">
+                  <div className="pointer-events-none absolute -left-24 top-10 h-[360px] w-[360px] rounded-full bg-blue-100/45 blur-2xl"></div>
+                  <div className="pointer-events-none absolute -right-20 -top-10 h-[420px] w-[260px] rounded-full bg-blue-100/50 blur-3xl"></div>
+                  <h1 className="text-[58px] font-black leading-tight tracking-tight text-medical-ink">从标准化问诊到机制推理</h1>
+                  <p className="mx-auto mt-7 max-w-[760px] text-[22px] font-medium leading-relaxed text-slate-600">
+                    以 AI 赋能口呼吸教学，训练学生发现问题、梳理机制、形成完整临床思维。
+                  </p>
+                </div>
+
+                <div className="mt-20 grid w-full max-w-[1480px] grid-cols-2 gap-14">
+                  <HomeModuleCard
+                    testId="enter-inquiry"
+                    icon="message-square-text"
+                    title="AI 标准化问诊训练"
+                    description="模拟患儿家长陪诊场景，训练学生系统问诊，实时捕捉问诊漏洞并生成标准化反馈。"
+                    tags={['AI 家长模拟', '实时纠错', '标准化评分', '漏问反馈']}
+                    button="进入问诊训练"
+                    primary
+                    onClick={onEnterInquiry}
+                  />
+                  <HomeModuleCard
+                    testId="enter-mechanism"
+                    icon="git-branch"
+                    title="口呼吸致病机制排序"
+                    description="通过卡片排序，梳理口呼吸导致错𬌗畸形的致病机制链。"
+                    tags={['机制推理', '卡片拖拽', '即时反馈', '课堂互动']}
+                    button="进入机制排序"
+                    onClick={onEnterMechanism}
+                  />
+                </div>
+              </section>
+            </div>
+          </div>
+        );
+      }
+
+      function PlatformHeader({ right }) {
+        return (
+          <header className="flex items-center justify-between">
+            <div className="flex items-center gap-5">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-cyan-400 text-white shadow-soft">
+                <Icon name="stethoscope" size={35} />
+              </div>
+              <div>
+                <div className="text-[28px] font-black tracking-tight">一呼一吸 AI 教学训练平台</div>
+                <div className="mt-1 text-[17px] font-medium text-slate-500">口呼吸相关错𬌗畸形的问诊训练与机制理解</div>
+              </div>
+            </div>
+            {right}
+          </header>
+        );
+      }
+
+      function HomeModuleCard({ testId, icon, title, description, tags, button, primary, onClick }) {
+        return (
+          <article className="group rounded-[34px] border border-blue-100 bg-white/82 p-12 shadow-card backdrop-blur transition hover:-translate-y-1 hover:shadow-2xl">
+            <div className="flex items-start gap-10">
+              <div className={`flex h-36 w-36 shrink-0 items-center justify-center rounded-full ${primary ? 'bg-blue-50 text-blue-600' : 'bg-indigo-50 text-indigo-500'}`}>
+                <Icon name={icon} size={64} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-[34px] font-black tracking-tight">{title}</h2>
+                <p className="mt-5 max-w-[560px] text-[18px] font-medium leading-9 text-slate-600">{description}</p>
+                <div className="mt-8 flex flex-wrap gap-4">
+                  {tags.map((tag) => <span key={tag} className={`rounded-full px-5 py-2 text-[15px] font-bold ${primary ? 'bg-blue-50 text-blue-700' : 'bg-indigo-50 text-indigo-600'}`}>{tag}</span>)}
+                </div>
+                <button data-testid={testId} onClick={onClick} className={`mt-10 flex h-16 w-[270px] items-center justify-center gap-4 rounded-2xl text-[22px] font-black shadow-soft transition ${primary ? 'bg-blue-600 text-white hover:bg-blue-700' : 'border border-blue-500 bg-white text-blue-700 hover:bg-blue-50'}`}>
+                  {button}
+                  <Icon name="arrow-right" size={28} />
+                </button>
+              </div>
+            </div>
+          </article>
+        );
+      }
+
+      function MechanismPage({ onHome }) {
+        const [pool, setPool] = useState(() => shuffleCards(mechanismCorrectOrder));
+        const [answers, setAnswers] = useState(() => Array(5).fill(null));
+        const [hasChecked, setHasChecked] = useState(false);
+        const [mechanismScore, setMechanismScore] = useState(0);
+        const [mechanismFeedback, setMechanismFeedback] = useState('请先将左侧 5 张机制卡片拖入右侧作答区，再点击“检查排序”。');
+        const [showHint, setShowHint] = useState(false);
+        const [dragOver, setDragOver] = useState(null);
+        const isComplete = answers.every(Boolean);
+        const score = mechanismScore;
+        const isPerfect = mechanismScore === 100;
+        const statusText = mechanismScore === 100 ? '优秀' : mechanismScore >= 60 ? '良好' : '待完善';
+
+        function markChanged() {
+          setHasChecked(false);
+          setMechanismScore(0);
+          setMechanismFeedback('请先将左侧 5 张机制卡片拖入右侧作答区，再点击“检查排序”。');
+        }
+
+        function placeFromPool(id, targetIndex) {
+          setAnswers((current) => {
+            const next = [...current];
+            const replaced = next[targetIndex];
+            next[targetIndex] = id;
+            setPool((poolNow) => {
+              const withoutPlaced = poolNow.filter((item) => item !== id);
+              return replaced ? [...withoutPlaced, replaced] : withoutPlaced;
+            });
+            return next;
+          });
+          markChanged();
+        }
+
+        function addToFirstEmpty(id) {
+          setAnswers((current) => {
+            const emptyIndex = current.findIndex((item) => !item);
+            if (emptyIndex === -1) return current;
+            const next = [...current];
+            next[emptyIndex] = id;
+            setPool((poolNow) => poolNow.filter((item) => item !== id));
+            return next;
+          });
+          markChanged();
+        }
+
+        function moveAnswer(index, direction) {
+          const nextIndex = index + direction;
+          if (nextIndex < 0 || nextIndex >= answers.length) return;
+          setAnswers((current) => {
+            const copy = [...current];
+            [copy[index], copy[nextIndex]] = [copy[nextIndex], copy[index]];
+            return copy;
+          });
+          markChanged();
+        }
+
+        function removeAnswer(index) {
+          setAnswers((current) => {
+            const copy = [...current];
+            const removed = copy[index];
+            copy[index] = null;
+            if (removed) setPool((poolNow) => [...poolNow, removed]);
+            return copy;
+          });
+          markChanged();
+        }
+
+        function onDragStart(event, source, id, index = null) {
+          event.dataTransfer.setData('application/json', JSON.stringify({ source, id, index }));
+          event.dataTransfer.effectAllowed = 'move';
+        }
+
+        function readDrag(event) {
+          try {
+            return JSON.parse(event.dataTransfer.getData('application/json'));
+          } catch {
+            return null;
+          }
+        }
+
+        function dropToAnswer(event, targetIndex) {
+          event.preventDefault();
+          const payload = readDrag(event);
+          setDragOver(null);
+          if (!payload?.id) return;
+          if (payload.source === 'pool') {
+            placeFromPool(payload.id, targetIndex);
+            return;
+          }
+          if (payload.source === 'answer' && payload.index !== targetIndex) {
+            setAnswers((current) => {
+              const next = [...current];
+              [next[payload.index], next[targetIndex]] = [next[targetIndex], next[payload.index]];
+              return next;
+            });
+            markChanged();
+          }
+        }
+
+        function dropToPool(event) {
+          event.preventDefault();
+          const payload = readDrag(event);
+          setDragOver(null);
+          if (payload?.source === 'answer') removeAnswer(payload.index);
+        }
+
+        function checkSort() {
+          setHasChecked(true);
+          if (!answers.every(Boolean)) {
+            setMechanismScore(0);
+            setMechanismFeedback('请先将 5 张机制卡片全部拖入右侧作答区，再点击检查排序。');
+            return;
+          }
+          const nextScore = answers.reduce((sum, id, index) => {
+            return sum + (mechanismCards[id]?.title === mechanismCards[mechanismCorrectOrder[index]].title ? 20 : 0);
+          }, 0);
+          setMechanismScore(nextScore);
+          if (nextScore === 100) {
+            setMechanismFeedback('排序正确！你已经完整理解了口呼吸影响颌骨发育的机制链条。');
+          } else if (nextScore >= 60) {
+            setMechanismFeedback('整体思路接近正确，请重点检查相邻环节之间的因果关系。');
+          } else if (nextScore > 0) {
+            setMechanismFeedback('机制顺序还需要调整。建议先从“上气道阻塞”开始，再推导口呼吸形成、舌位下降、肌功能失衡和颌骨发育异常。');
+          } else {
+            setMechanismFeedback('请重新梳理机制顺序：先有上气道阻塞，随后形成口呼吸，再影响舌位、肌功能和颌骨发育。');
+          }
+        }
+
+        function resetSort() {
+          setPool(shuffleCards(mechanismCorrectOrder));
+          setAnswers(Array(5).fill(null));
+          setHasChecked(false);
+          setMechanismScore(0);
+          setMechanismFeedback('请先将左侧 5 张机制卡片拖入右侧作答区，再点击“检查排序”。');
+          setShowHint(false);
+          setDragOver(null);
+        }
+
+        return (
+          <div className="h-screen w-screen overflow-hidden text-medical-ink">
+            <div className="mx-auto flex h-full max-w-[1680px] flex-col px-8 py-5">
+              <PlatformHeader right={<div className="flex items-center gap-6 text-[16px] font-bold"><button data-testid="back-home" onClick={onHome} className="flex items-center gap-2 rounded-xl px-4 py-3 text-blue-950 hover:bg-blue-50"><Icon name="house" size={19} />返回首页</button><span className="flex items-center gap-2"><Icon name="book-open" size={19} />教学模式</span><button onClick={resetSort} className="flex items-center gap-2 rounded-xl border border-blue-400 bg-white px-5 py-3 text-blue-700 shadow-sm"><Icon name="refresh-cw" size={19} />重新排序</button></div>} />
+
+              <div className="mt-4 text-center">
+                <h1 className="text-[40px] font-black tracking-tight">口呼吸致病机制排序</h1>
+                <p className="mt-2 text-[16px] font-medium text-slate-500">请将左侧机制卡片拖拽到右侧作答栏，完成口呼吸致病链条排序。</p>
+              </div>
+
+              <section className="mt-4 grid min-h-0 flex-1 grid-cols-[0.86fr_0.98fr_0.68fr] gap-6">
+                <div className="flex min-h-0 flex-col">
+                  <Card className={`min-h-0 flex-1 p-5 transition ${dragOver === 'pool' ? 'ring-2 ring-blue-300' : ''}`} onDragOver={(event) => event.preventDefault()} onDrop={dropToPool}>
+                    <div className="mb-2 flex items-center gap-3 text-[23px] font-black"><Icon name="panel-left" size={25} className="text-blue-600" />待排序卡片</div>
+                    <p className="mb-4 text-sm font-bold text-slate-500">请将卡片拖拽到右侧空白栏中完成排序，也可以点击卡片自动放入第一个空位。</p>
+                    <div className="thin-scroll grid max-h-[560px] grid-cols-1 gap-3 overflow-y-auto pr-1">
+                      {pool.length === 0 ? (
+                        <div className="flex h-[260px] items-center justify-center rounded-2xl border border-dashed border-blue-200 bg-blue-50/45 text-center text-sm font-bold text-blue-500">
+                          所有卡片已进入作答区
+                        </div>
+                      ) : (
+                        pool.map((id) => <MechanismMiniCard key={id} id={id} source="pool" draggable onClick={() => addToFirstEmpty(id)} onDragStart={(event) => onDragStart(event, 'pool', id)} />)
+                      )}
+                    </div>
+                  </Card>
+                </div>
+
+                <div className="flex min-h-0 flex-col">
+                  <Card className="min-h-0 flex-1 p-4">
+                    <div className="mb-2 flex items-center justify-between">
+                      <div>
+                        <div className="flex items-center gap-3 text-[23px] font-black"><Icon name="list-checks" size={25} className="text-blue-600" />排序作答区</div>
+                        <p className="mt-1 text-sm font-bold text-slate-500">按发生机制从第 1 步到第 5 步排列。</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button data-testid="check-sort" onClick={checkSort} className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-black text-white shadow-soft">检查排序</button>
+                        <button data-testid="show-hint" onClick={() => setShowHint(true)} className="rounded-xl border border-blue-100 bg-white px-4 py-2.5 text-sm font-black text-blue-700 shadow-sm">查看提示</button>
+                        <button data-testid="reset-sort" onClick={resetSort} className="rounded-xl border border-blue-100 bg-white px-4 py-2.5 text-sm font-black text-blue-950 shadow-sm">重新开始</button>
+                      </div>
+                    </div>
+                    <div className="mt-3 space-y-2.5">
+                      {answers.map((id, index) => (
+                        <AnswerSlot
+                          key={index}
+                          id={id}
+                          index={index}
+                          checked={hasChecked}
+                          dragOver={dragOver === `answer-${index}`}
+                          onDragEnter={() => setDragOver(`answer-${index}`)}
+                          onDragLeave={() => setDragOver(null)}
+                          onDrop={(event) => dropToAnswer(event, index)}
+                          onDragStart={(event) => id && onDragStart(event, 'answer', id, index)}
+                          onMove={moveAnswer}
+                          onRemove={removeAnswer}
+                        />
+                      ))}
+                    </div>
+                  </Card>
+
+                  <Card className="mt-3 p-4">
+                    <div className="mb-2 flex items-center gap-2 text-[18px] font-black"><Icon name="link" size={20} className="text-blue-600" />机制链条预览</div>
+                    {hasChecked && isComplete ? (
+                      <div className="grid grid-cols-[1fr_20px_1fr_20px_1fr_20px_1fr_20px_1fr] items-center gap-2">
+                        {mechanismCorrectOrder.map((id, index) => (
+                          <React.Fragment key={id}>
+                            <div className="flex h-14 items-center gap-2 rounded-2xl border border-blue-100 bg-white px-2 shadow-sm">
+                              <div className="mechanism-chain-image-wrap">
+                                <img src={mechanismCards[id].image} className="mechanism-chain-image" />
+                              </div>
+                              <span className="text-xs font-black">{mechanismCards[id].title}</span>
+                            </div>
+                            {index < mechanismCorrectOrder.length - 1 && <Icon name="arrow-right" size={20} className="text-slate-400" />}
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex h-14 items-center justify-center rounded-2xl border border-dashed border-blue-200 bg-blue-50/45 text-sm font-bold text-blue-500">
+                        完成排序后，系统将展示完整机制链条。
+                      </div>
+                    )}
+                  </Card>
+                </div>
+
+                <aside className="flex min-h-0 flex-col gap-4">
+                  <Card className="p-5">
+                    <div className="mb-4 flex items-center gap-2 text-[20px] font-black"><Icon name="chart-column-increasing" size={22} className="text-blue-600" />当前得分</div>
+                    <div className="flex items-center gap-7">
+                      <ScoreRing score={score} />
+                      <div>
+                        <div className="text-[44px] font-black text-blue-600">{score}<span className="ml-2 text-xl text-slate-400">/100</span></div>
+                        <div className="mt-2 text-lg font-black text-blue-700">{statusText}</div>
+                      </div>
+                    </div>
+                    <div className="mt-4 h-3 rounded-full bg-slate-200"><div className="h-full rounded-full bg-blue-600" style={{ width: `${score}%` }}></div></div>
+                  </Card>
+
+                  <InfoPanel compact icon="message-circle" title="即时反馈">
+                    {mechanismFeedback}
+                  </InfoPanel>
+                  <InfoPanel compact icon="lightbulb" title="机制提示">
+                    {(showHint ? ['先从气道是否受阻开始思考', '再看口呼吸如何形成', '最后推导舌位、肌功能与颌骨发育改变'] : ['可点击“查看提示”获得思路', '拖拽卡片，或点击左侧卡片快速填入']).map((item) => <div key={item} className="mb-3 flex items-center gap-3 text-[16px] font-bold"><span className="h-3 w-3 rounded-full bg-blue-600"></span>{item}</div>)}
+                  </InfoPanel>
+                  <InfoPanel compact icon="user-round" title="教师总结">
+                    口呼吸并非单一习惯，而是可能由上气道阻塞引起，并通过舌位下降和肌功能失衡，逐步影响儿童骨骼发育。
+                  </InfoPanel>
+                </aside>
+              </section>
+            </div>
+          </div>
+        );
+      }
+
+      function MechanismMiniCard({ id, source, onClick, onDragStart, compact = false }) {
+        const card = mechanismCards[id];
+        return (
+          <div
+            data-testid={`mechanism-card-${id}`}
+            draggable
+            onDragStart={onDragStart}
+            onClick={onClick}
+            className={`grid cursor-grab grid-cols-[1fr_120px_34px] items-center gap-3 rounded-2xl border border-blue-100 bg-white px-4 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-soft active:cursor-grabbing ${compact ? 'h-[92px]' : 'h-[104px]'}`}
+          >
+            <div className="min-w-0">
+              <div className={`${compact ? 'text-[18px]' : 'text-[20px]'} font-black`}>{card.title}</div>
+              <div className="mt-1 line-clamp-1 text-xs font-medium text-slate-500">{card.summary}</div>
+            </div>
+            <div className="mechanism-card-image-wrap rounded-2xl bg-blue-50/50">
+              <img src={card.image} className="mechanism-card-image" />
+            </div>
+            <Icon name="grip-vertical" size={21} className="text-slate-400" />
+          </div>
+        );
+      }
+
+      function AnswerSlot({ id, index, checked, dragOver, onDragEnter, onDragLeave, onDrop, onDragStart, onMove, onRemove }) {
+        const correct = checked && id && id === mechanismCorrectOrder[index];
+        const wrong = checked && id && id !== mechanismCorrectOrder[index];
+        return (
+          <div
+            data-testid={`answer-slot-${index}`}
+            onDragOver={(event) => event.preventDefault()}
+            onDragEnter={onDragEnter}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
+            className={`grid h-[82px] grid-cols-[68px_1fr] items-center gap-3 rounded-2xl border px-3 transition ${dragOver ? 'border-blue-400 bg-blue-50 ring-2 ring-blue-200' : wrong ? 'border-orange-200 bg-orange-50/45' : correct ? 'border-emerald-200 bg-emerald-50/50' : 'border-dashed border-blue-200 bg-white/72'}`}
+          >
+            <div className="flex h-12 w-14 items-center justify-center rounded-2xl bg-blue-600 text-sm font-black text-white">第 {index + 1} 步</div>
+            {id ? (
+              <div className="grid grid-cols-[1fr_96px_78px] items-center gap-3">
+                <div draggable onDragStart={onDragStart} className="min-w-0 cursor-grab active:cursor-grabbing">
+                  <div className="text-[19px] font-black">{mechanismCards[id].title}</div>
+                  <div className="mt-1 line-clamp-1 text-xs font-medium text-slate-500">{mechanismCards[id].summary}</div>
+                </div>
+                <div className="mechanism-answer-image-wrap">
+                  <img src={mechanismCards[id].image} className="mechanism-card-image" />
+                </div>
+                <div className="flex justify-end gap-1 text-slate-400">
+                  <button onClick={() => onMove(index, -1)} className="rounded-lg p-1.5 hover:bg-blue-50 hover:text-blue-600"><Icon name="chevron-up" size={17} /></button>
+                  <button onClick={() => onMove(index, 1)} className="rounded-lg p-1.5 hover:bg-blue-50 hover:text-blue-600"><Icon name="chevron-down" size={17} /></button>
+                  <button onClick={() => onRemove(index)} className="rounded-lg p-1.5 hover:bg-blue-50 hover:text-blue-600"><Icon name="x" size={17} /></button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-blue-100 bg-blue-50/35 text-sm font-black text-blue-400">
+                拖入机制卡片
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      function InfoPanel({ compact = false, icon, title, children }) {
+        return (
+          <Card className={compact ? 'p-4' : 'p-6'}>
+            <div className={`${compact ? 'mb-2 text-[18px]' : 'mb-4 text-[20px]'} flex items-center gap-2 font-black`}><Icon name={icon} size={compact ? 20 : 22} className="text-blue-600" />{title}</div>
+            <div className={`${compact ? 'text-[15px] leading-7' : 'text-[16px] leading-8'} font-bold text-slate-700`}>{children}</div>
+          </Card>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
